@@ -1,0 +1,188 @@
+# ZTE ZXHN G7615 V1 — 双槽不死 U-Boot (M6.13-OPEN) 一键刷机工具
+
+本目录提供适用于中兴 **ZXHN G7615 V1**（SoC `ZX279132`，`256 MiB` SPI-NAND）的单文件免拆一键刷机工具 **`g7615-install-uboot`**，内置通用双槽不死 U-Boot **M6.13-OPEN**。
+
+> **English Summary**: Single-file static ARM64 installer (`g7615-install-uboot`) for installing the dual-slot undying **M6.13-OPEN** U-Boot onto stock ZTE ZXHN G7615 V1 (`ZX279132`, `256 MiB` SPI-NAND) directly from a stock root shell, featuring read-only pre-flight checks, automatic backup/rollback, 13 MiB factory protection, a dedicated `12 MiB kernel` + `104 MiB (~102 MiB usable) SquashFS rootfs` + `125 MiB UBIFS overlay` partition layout, all 4 LAN ports (2.5G/1G) + built-in DHCP, and universal Web Recovery firmware flashing.
+
+---
+
+## 一、核心特性
+
+- **单文件零依赖**：静态编译 ARM64 Linux 可执行文件，直接上传到原厂 `/tmp` 即可运行，不依赖额外脚本、库文件或外部镜像。
+- **内置双槽不死 U-Boot（M6.13-OPEN）**：
+  - 主备双槽热备互保，单槽异常自动回落。
+  - **13 MiB 出厂区域硬锁**：`0x00000000..0x00d00000`（引导区、出厂参数、Wi-Fi/光模块校准）在 Web 恢复中心中禁止写入与擦除，同时支持一键只读冷备份。
+  - **大空间分离式分区设计（`12 MiB kernel` + `104 MiB` 约 `102 MiB` 可用 `SquashFS rootfs` + `125 MiB UBIFS overlay`）**：高压缩固件区与超大可写覆盖层彻底分离，也支持在 Web 恢复中心 Tab 3 一键切换其他 OpenWrt / ZWRT 预设分区表。
+  - **全 4 口 2.5G/1G 网口 + 内置 DHCP**：刷完后网线插任意 LAN 口均可直连恢复页，电脑设为自动获取 IP 即可访问，无需手动配静态 IP。
+  - **通用全格式一键刷机**：Web 恢复中心支持自动识别并刷写 `.itb`（FIT / initramfs）、OpenWrt `sysupgrade` TAR（`kernel` + `rootfs` 自动拆分）、OpenWrt/NAND `factory` UBI（`UBI#`）、FIT/`zxboot`/`uImage`+UBI/SquashFS 拼接包以及 `.g76f` 组合包，上传后自动校验并填充校验值。
+  - **多颗粒 SPI-NAND 适配**：已实机验证 Winbond（`W25N02KVZEIR`）、HeYangTek（`HYF2GQ4UAACAE`）、Micron（`MT29F2G01ABAGD`），并兼容 Macronix、GigaDevice、ESMT、Toshiba、Dosilicon 等常见 256 MiB SPI-NAND，支持坏块自动跳过与逐页回读校验。
+  - **双物理键兜底 + 8 次启动失败自动进恢复页**：随时可按 `WPS` 或 `RESET` 键进入恢复中心。
+- **安装过程安全可控**：
+  - 默认运行在只读预检模式（`check` / `--dry-run`），零字节写入 Flash。
+  - 写入前自动完成坏块、ECC 与设备兼容性安全检查；刷写前自动备份原厂 3 MiB `mtd1` 到 `/tmp/mtd1-stock-backup.bin`。
+  - 全程逐页回读校验，中途任意环节异常自动回滚原始数据。
+
+---
+
+## 二、闪存分区布局与固件打包建议（默认 `prod-single-104`）
+
+本 U-Boot 面向 256 MiB SPI-NAND（`0x00000000..0x10000000`，`128 KiB` 擦除块）默认采用 **`prod-single-104`** 分离式大分区布局：除前 13 MiB 出厂硬锁区与尾 1 MiB 坏块表外，**将系统区清晰拆分为独立 `kernel`、高压缩只读 `rootfs`（SquashFS）和超大可写 `rootfs_data`（UBIFS overlay）三大分区**：
+
+| 分区名 | 起始偏移 | 分区大小（Hex） | 权限 / 格式 | 用途说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `factory-locked` | `0x00000000` | `13 MiB`（`0x00d00000`） | **只读硬锁** | 引导区与出厂只读保护区（含 U-Boot、设备参数、Wi-Fi 与光模块出厂校准；Web 恢复中心禁止擦写） |
+| **`kernel`** | `0x00d00000` | **`12 MiB`**（`0x00c00000`） | 可读写（独立内核区） | 存放压缩内核 + DTB（支持 FIT `.itb` / `zxboot` / `uImage` / `G76B`） |
+| `bootmeta` | `0x01900000` | `1 MiB`（`0x00100000`） | U-Boot 元数据区 | 断电原子化启动失败计数（8 次自动进恢复页）与分区表配置 |
+| **`rootfs`** | `0x01a00000` | **`104 MiB`**（`0x06800000`，UBI 坏块冗余后有效约 **`~102 MiB`**） | 可读写（只读 **SquashFS** / `ubiblock`） | 专用于存放高压缩率只读 SquashFS 固件本体 |
+| **`rootfs_data`** | `0x08200000` | **`125 MiB`**（`0x07d00000`） | 可读写（**UBIFS** `/overlay`） | 专用于可写持久化覆盖层（配置、规则库、插件数据、增量装包） |
+| `nand-bbt-reserved` | `0x0ff00000` | `1 MiB`（`0x00100000`） | **只读硬锁** | SPI-NAND 尾部坏块表（BBT）保留区 |
+
+### 为什么要拆成 `rootfs`（~102 MiB SquashFS）+ `rootfs_data`（125 MiB UBIFS）两个区？
+
+1. **`rootfs`（104 MiB，实际可用约 102 MiB）专跑高压缩率 SquashFS**：
+   - SquashFS（配合 XZ / Zstd 高压缩算法）对可执行程序与库文件的压缩比远高于直接放在可写文件系统里。
+   - **约 102 MiB 的压缩空间非常充裕，完全可以轻松装下一个同时塞满 `sing-box`、`mihomo`、`easytier`、`tailscale`、`xray` 等大型 Go/Rust 二进制以及全套驱动模块的“全家桶”固件**，而且只读挂载防掉电损坏。
+2. **`rootfs_data`（125 MiB）独立作为 UBIFS 格式的 `/overlay`**：
+   - 专门承担运行期的可写持久化需求——无论是各种配置文件、GeoIP/GeoSite 规则集、数据库、日志、自定义脚本，还是后续通过 `opkg`/`apk` 增量安装软件包，**125 MiB 独立可写空间绝对够用**。
+   - 由于与 `rootfs` 物理分离，后续通过 Web 恢复中心一键升级固件时，可以自由选择**保留配置**（不动 `rootfs_data`）或勾选**重置配置**（一键清空 `rootfs_data`）。
+3. **关于独立 `kernel` 分区（12 MiB）的编译建议**：
+   - `kernel` 是独立的 `12 MiB` 分区（起始偏移 `0x00d00000`），用来存放内核镜像与设备树。
+   - **强烈建议：编译第三方固件时，将各类网卡、Wi-Fi、USB、PON、文件系统、Netfilter 等内核驱动统一编译为模块模式（`=m` / module），放到 `rootfs` 的 SquashFS 里按需加载**，只把启动必需的最小核心编进内核本体（`=y`）。这样既能确保内核镜像远小于 `12 MiB` 限制（同时缩短启动加载时间），又能让驱动 `.ko` 享受 SquashFS 的高压缩率，充分利用 `102 MiB` 的大 `rootfs` 空间。
+
+### 其他内置分区预设（Web 恢复中心 Tab 3 可一键切换）
+
+如果刷入的社区固件使用传统合并 UBI 或其他偏移，无需重刷 U-Boot，可在恢复页 **「3. 分区表重建 & 只读备份」** 中一键切换并持久化：
+- **`prod-single-104`**（默认）：`12 MiB kernel` + `104 MiB rootfs (SquashFS)` + `125 MiB rootfs_data (UBIFS)`
+- **`openwrt-nand-ubi`**：`12 MiB kernel`（`0x00d00000`）+ `229 MiB ubi`（`0x01a00000`）
+- **`openwrt-single-ubi`**：`229 MiB` 单 `ubi`（`0x01a00000`，内含 `kernel` + `rootfs` + `rootfs_data` 卷）
+- **`zwrt-scheme-a`**：`8 MiB kernel`（`0x07700000`）+ `128 MiB ubi`（`0x07f00000`）
+- 也支持自定义分区表（所有写入均受 `0x00d00000..0x0ff00000` 硬围栏约束，绝不破坏前 13 MiB 出厂区与尾 1 MiB BBT）。
+
+---
+
+## 三、适用设备与前置条件
+
+- **支持型号**：中兴 **ZXHN G7615 V1**（`ZX279132`，`256 MiB` SPI-NAND，`mtd1` 为 `3 MiB` `u-boot` 分区），兼容电信 / 联通 / 移动 / 通用公版。
+- **前置条件**：
+  1. 已通过原厂临时工厂 Telnet 或串口获取原厂系统 **root** Shell（`uid=0(root)`）。
+  2. 电脑网线直连光猫任意 LAN 口，且与光猫处于同一网段（原厂默认通常为 `192.168.1.1`）。
+  3. 刷机过程中**切勿断电**（整个写入过程仅需数秒）。
+
+---
+
+## 四、完整刷机步骤
+
+### 步骤 1：下载工具并核对校验值
+
+从本目录下载 `g7615-install-uboot` 到本地电脑，先核对 SHA-256：
+
+- **文件名**：`g7615-install-uboot`
+- **大小**：`991,224` 字节（约 `968 KiB`）
+- **SHA-256**：`173e16b98c2e73b9610646ddd3f5566f2516e7d4952aaea2e06bcaa80746a3de`
+
+在电脑端文件所在目录启动一个临时 HTTP 服务（任选其一，假设电脑直连光猫的网卡 IP 为 `192.168.1.100`）：
+
+```bash
+# Python 3
+python3 -m http.server 8899
+
+# 或 Windows PowerShell 下（已安装 Python）
+python -m http.server 8899
+```
+
+### 步骤 2：上传到光猫 `/tmp` 并赋予执行权限
+
+登录光猫原厂 Telnet `root` 终端后执行：
+
+```sh
+wget http://192.168.1.100:8899/g7615-install-uboot -O /tmp/g7615-install-uboot
+chmod +x /tmp/g7615-install-uboot
+```
+
+> 若局域网传输工具只有 `tftp`，也可用 `tftp -g -r g7615-install-uboot -l /tmp/g7615-install-uboot 192.168.1.100` 拉取。
+
+### 步骤 3：执行只读安全预检（必做）
+
+```sh
+/tmp/g7615-install-uboot check
+```
+
+> 如需自定义不死 U-Boot 的恢复页 LAN IP（避免与你家中现有路由器网段冲突，范围 `192.168.<0..254>.1`，默认 `192.168.113.1`），可在预检时一并指定，例如：
+> ```sh
+> /tmp/g7615-install-uboot check --ip 192.168.113.1
+> ```
+
+重点核对输出末尾出现：
+
+```text
+=== DRY-RUN PASSED (0 bytes written to Flash) ===
+```
+
+若遇到尚未收录在已验证列表中的原厂版本：
+- 预检通过设备兼容性校验后，工具会自动放行或提示你显式追加 `--force-unknown-s1` 确认后再刷写。
+- 如果安全校验未通过，工具会**强制拒绝刷写**以防变砖，请勿强行操作。
+
+### 步骤 4：正式刷入双槽不死 U-Boot 并重启
+
+确认预检通过后执行（将 `--ip` 替换为你希望的恢复页地址，默认为 `192.168.113.1`）：
+
+```sh
+/tmp/g7615-install-uboot --ip 192.168.113.1 --flash --reboot
+```
+
+执行完成后，光猫会自动备份原始 3 MiB `mtd1` 到 `/tmp/mtd1-stock-backup.bin`、写入双槽不死 U-Boot、逐页回读校验并自动重启。
+
+> **建议留存原厂备份**：若希望在重启前把 `/tmp/mtd1-stock-backup.bin` 拉回电脑保存，可以先不带 `--reboot` 刷写，拉走备份后再手动执行 `reboot`；也可以进入不死 U-Boot 后在 Tab 3 直接下载完整的 **13 MiB 出厂全量冷备份（`factory-13m`）**（已包含完整 `mtd1` 与所有 Wi-Fi/光模块出厂校准数据）。
+
+---
+
+## 五、进入与使用不死 U-Boot Web 恢复中心
+
+### 如何进入恢复页
+1. **首次刷完**：由于新分区布局下尚未刷入第三方内核，重启后约 10 秒会**自动进入 Web 恢复中心**，无需按任何物理键。
+2. **日后任意时候进入**：光猫断电 → **按住 `WPS` 键或 `RESET` 键**的同时插电 → 保持约 `3~5` 秒至绿灯提示后松手。
+3. **自动容错进入**：若刷入的第三方固件连续 `8` 次启动失败，M6.13-OPEN 会自动进入恢复页并清零失败计数。
+
+### 访问恢复页
+- 网线插光猫**任意 LAN 口**（LAN1~LAN4 2.5G/1G 全支持）。
+- 电脑网卡设为 **DHCP 自动获取 IP**（不死 U-Boot 内置 DHCP 服务器会自动分配同网段地址）。
+- 浏览器访问：`http://192.168.113.1`（或你通过 `--ip` 指定的地址）。
+
+### 恢复中心 4 个标签页简介
+1. **1. 启动控制 & 状态**：查看设备状态、SPI-NAND 型号与健康摘要、启动失败计数、手动直启 Linux 或安全重启。
+2. **2. 上传 / 试跑 / 刷写 & 擦除**：
+   - 上传固件后，点击绿色 **「一键刷写固件」** 即可自动识别 `.itb` / OpenWrt `sysupgrade` TAR / `factory` UBI / FIT+UBI/SquashFS / `.g76f` 并完成刷写（可选勾选「同时重置配置」）。
+   - 支持单分区刷写、安全擦除指定分区、**免上传实时修改恢复页 LAN IP**，以及**双槽安全在线升级不死 U-Boot**。
+3. **3. 分区表重建 & 只读备份**：
+   - **强烈建议首次进入后第一时间下载 `factory-13m`（13 MiB 出厂全量冷备份）妥善保管**。
+   - 支持一键切换 `prod-single-104` / `openwrt-nand-ubi` / `openwrt-single-ubi` / `zwrt-scheme-a` 预设或保存自定义分区表。
+4. **4. NAND 坏块与健康度**：在线扫描 256 MiB SPI-NAND 坏块分布与状态。
+
+---
+
+## 六、常用命令行参数
+
+```text
+Usage:
+  g7615-install-uboot [check] [--ip 192.168.<0..254>.1] [--dry-run | --flash] [--reboot]
+                      [--backup <path>] [--uimg <custom_uimg.bin>] [--force-unknown-s1]
+  g7615-install-uboot --rollback <backup_3m.bin>
+```
+
+| 参数 | 说明 |
+|---|---|
+| `check` / `--check` / `--dry-run` | 只读安全预检（默认模式，不写入 Flash） |
+| `--ip 192.168.<0..254>.1` | 指定不死 U-Boot 恢复页及内置 DHCP 的 LAN IP（默认 `192.168.113.1`） |
+| `--flash` | 正式执行备份、双槽写入与回读校验 |
+| `--reboot` | 刷写并校验全部通过后自动重启（需配合 `--flash`） |
+| `--backup <path>` | 自定义原厂 3 MiB `mtd1` 备份路径（默认 `/tmp/mtd1-stock-backup.bin`） |
+| `--rollback <backup_3m.bin>` | 使用之前保存的原厂 3 MiB `mtd1` 备份完整回退原厂引导 |
+| `--uimg <custom_uimg.bin>` | 高级选项：刷入自定义不死 U-Boot 镜像 |
+| `--force-unknown-s1` | 对未收录在已验证列表但已通过兼容性检查的设备显式确认放行 |
+
+---
+
+## 七、校验值与免责声明
+
+- 校验文件见同目录 [`SHA256SUMS`](./SHA256SUMS)。
+- 刷写底层引导程序存在固有硬件风险，请在充分理解每一步操作、确保供电稳定并妥善保存原厂备份的前提下自行操作。
