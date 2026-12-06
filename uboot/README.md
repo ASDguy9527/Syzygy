@@ -2,7 +2,10 @@
 
 本目录提供适用于中兴 **ZXHN G7615 V1**（SoC `ZX279132`，`256 MiB` SPI-NAND）的单文件免拆一键刷机工具 **`g7615-install-uboot`**，内置通用双槽不死 U-Boot **M6.13-OPEN**。
 
-> **English Summary**: Single-file static ARM64 installer (`g7615-install-uboot`) for installing the dual-slot undying **M6.13-OPEN** U-Boot onto stock ZTE ZXHN G7615 V1 (`ZX279132`, `256 MiB` SPI-NAND) directly from a stock root shell, featuring read-only pre-flight checks, automatic backup/rollback, 13 MiB factory protection, a dedicated `12 MiB kernel` + `104 MiB (~102 MiB usable) SquashFS rootfs` + `125 MiB UBIFS overlay` partition layout, all 4 LAN ports (2.5G/1G) + built-in DHCP, and universal Web Recovery firmware flashing.
+> **English Summary**: Single-file static ARM64 installer (`g7615-install-uboot`) for installing the dual-slot undying **M6.13-OPEN** U-Boot onto stock ZTE ZXHN G7615 V1 (`ZX279132`, `256 MiB` SPI-NAND) directly from a stock root shell, featuring read-only pre-flight checks, automatic backup/rollback, 13 MiB factory protection, a dedicated `12 MiB kernel` + `104 MiB (~102 MiB usable) SquashFS rootfs` + `125 MiB UBIFS overlay` partition layout, all 4 LAN ports (2.5G/1G) + built-in DHCP, and universal Web Recovery firmware flashing. **Note: Tested on China Telecom and China Unicom variants only; China Mobile (CMCC) variants are untested — flash with caution.**
+
+> [!WARNING]
+> **实机测试范围提示**：目前仅在**电信版**与**联通版**中兴 G7615 V1 上完成实机测试验证。**移动版尚未实机测试，请慎重刷入！** 刷机前请务必先执行只读预检（`check`）并妥善保存原厂备份。
 
 ---
 
@@ -62,7 +65,7 @@
 
 ## 三、适用设备与前置条件
 
-- **支持型号**：中兴 **ZXHN G7615 V1**（`ZX279132`，`256 MiB` SPI-NAND，`mtd1` 为 `3 MiB` `u-boot` 分区），兼容电信 / 联通 / 移动 / 通用公版。
+- **支持型号**：中兴 **ZXHN G7615 V1**（`ZX279132`，`256 MiB` SPI-NAND，`mtd1` 为 `3 MiB` `u-boot` 分区）。**目前仅在电信版与联通版上完成实机测试，移动版尚未实机验证，请慎重刷入。**
 - **前置条件**：
   1. 已通过原厂临时工厂 Telnet 或串口获取原厂系统 **root** Shell（`uid=0(root)`）。
   2. 电脑网线直连光猫任意 LAN 口，且与光猫处于同一网段（原厂默认通常为 `192.168.1.1`）。
