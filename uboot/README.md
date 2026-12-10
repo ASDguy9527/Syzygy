@@ -1,8 +1,8 @@
-# ZTE ZXHN G7615 V1 — 双槽不死 U-Boot (M6.13-OPEN) 一键刷机工具
+# ZTE ZXHN G7615 V1 — 双槽不死 U-Boot (M6.14-OPEN) 一键刷机工具
 
-本目录提供适用于中兴 **ZXHN G7615 V1**（SoC `ZX279132`，`256 MiB` SPI-NAND）的单文件免拆一键刷机工具 **`g7615-install-uboot`**，内置通用双槽不死 U-Boot **M6.13-OPEN**。
+本目录提供适用于中兴 **ZXHN G7615 V1**（SoC `ZX279132`，`256 MiB` SPI-NAND）的单文件免拆一键刷机工具 **`g7615-install-uboot-20261210`**，内置通用双槽不死 U-Boot **M6.14-OPEN**。
 
-> **English Summary**: Single-file static ARM64 installer (`g7615-install-uboot`) for installing the dual-slot undying **M6.13-OPEN** U-Boot onto stock ZTE ZXHN G7615 V1 (`ZX279132`, `256 MiB` SPI-NAND) directly from a stock root shell, featuring read-only pre-flight checks, automatic backup/rollback, 13 MiB factory protection, a dedicated `12 MiB kernel` + `104 MiB (~102 MiB usable) SquashFS rootfs` + `125 MiB UBIFS overlay` partition layout, all 4 LAN ports (2.5G/1G) + built-in DHCP, and universal Web Recovery firmware flashing. **Note: Tested on China Telecom and China Unicom variants only; China Mobile (CMCC) variants are untested — flash with caution.**
+> **English Summary**: Single-file static ARM64 installer (`g7615-install-uboot-20261210`) for installing the dual-slot undying **M6.14-OPEN** U-Boot onto stock ZTE ZXHN G7615 V1 (`ZX279132`, `256 MiB` SPI-NAND) directly from a stock root shell, featuring read-only pre-flight checks, automatic backup/rollback, 13 MiB factory protection, a dedicated `12 MiB kernel` + `104 MiB (~102 MiB usable) SquashFS rootfs` + `125 MiB UBIFS overlay` partition layout, all 4 LAN ports (2.5G/1G) + built-in DHCP, dual PSCI runtime support (2023 & 2024 `V2.0.5P1N14` stock U-Boot), and universal Web Recovery firmware flashing. **Note: Tested on China Telecom and China Unicom variants only; China Mobile (CMCC) variants are untested — flash with caution.**
 
 > [!WARNING]
 > **实机测试范围提示**：目前仅在**电信版**与**联通版**中兴 G7615 V1 上完成实机测试验证。**移动版尚未实机测试，请慎重刷入！** 刷机前请务必先执行只读预检（`check`）并妥善保存原厂备份。
@@ -12,7 +12,8 @@
 ## 一、核心特性
 
 - **单文件零依赖**：静态编译 ARM64 Linux 可执行文件，直接上传到原厂 `/tmp` 即可运行，不依赖额外脚本、库文件或外部镜像。
-- **内置双槽不死 U-Boot（M6.13-OPEN）**：
+- **内置双槽不死 U-Boot（M6.14-OPEN）**：
+  - **2026-12-10 更新（M6.14-OPEN）**：同步升级双 PSCI 多核运行库白名单，在兼容 2023 版电信 `V2.0.0P1N50` / 联通 `V2.0.5P1N11` / `U02` 的基础上，新增支持 2024 年 8 月新版联通 **`V2.0.5P1N14`**（带 MPIDR 多核自旋锁修复的 `11,984 B` PSCI）。
   - 主备双槽热备互保，单槽异常自动回落。
   - **13 MiB 出厂区域硬锁**：`0x00000000..0x00d00000`（引导区、出厂参数、Wi-Fi/光模块校准）在 Web 恢复中心中禁止写入与擦除，同时支持一键只读冷备份。
   - **大空间分离式分区设计（`12 MiB kernel` + `104 MiB` 约 `102 MiB` 可用 `SquashFS rootfs` + `125 MiB UBIFS overlay`）**：高压缩固件区与超大可写覆盖层彻底分离，也支持在 Web 恢复中心 Tab 3 一键切换其他 OpenWrt / ZWRT 预设分区表。
@@ -77,11 +78,11 @@
 
 ### 步骤 1：下载工具并核对校验值
 
-从本目录下载 `g7615-install-uboot` 到本地电脑，先核对 SHA-256：
+从本目录下载 `g7615-install-uboot-20261210` 到本地电脑，先核对 SHA-256：
 
-- **文件名**：`g7615-install-uboot`
+- **文件名**：`g7615-install-uboot-20261210`
 - **大小**：`991,224` 字节（约 `968 KiB`）
-- **SHA-256**：`173e16b98c2e73b9610646ddd3f5566f2516e7d4952aaea2e06bcaa80746a3de`
+- **SHA-256**：`21aecfdf492e476b50d68b40e119ae843e7ba6965ab82d6ce43890b3f7210469`
 
 在电脑端文件所在目录启动一个临时 HTTP 服务（任选其一，假设电脑直连光猫的网卡 IP 为 `192.168.1.100`）：
 
@@ -98,21 +99,21 @@ python -m http.server 8899
 登录光猫原厂 Telnet `root` 终端后执行：
 
 ```sh
-wget http://192.168.1.100:8899/g7615-install-uboot -O /tmp/g7615-install-uboot
-chmod +x /tmp/g7615-install-uboot
+wget http://192.168.1.100:8899/g7615-install-uboot-20261210 -O /tmp/g7615-install-uboot-20261210
+chmod +x /tmp/g7615-install-uboot-20261210
 ```
 
-> 若局域网传输工具只有 `tftp`，也可用 `tftp -g -r g7615-install-uboot -l /tmp/g7615-install-uboot 192.168.1.100` 拉取。
+> 若局域网传输工具只有 `tftp`，也可用 `tftp -g -r g7615-install-uboot-20261210 -l /tmp/g7615-install-uboot-20261210 192.168.1.100` 拉取。
 
 ### 步骤 3：执行只读安全预检（必做）
 
 ```sh
-/tmp/g7615-install-uboot check
+/tmp/g7615-install-uboot-20261210 check
 ```
 
 > 如需自定义不死 U-Boot 的恢复页 LAN IP（避免与你家中现有路由器网段冲突，范围 `192.168.<0..254>.1`，默认 `192.168.113.1`），可在预检时一并指定，例如：
 > ```sh
-> /tmp/g7615-install-uboot check --ip 192.168.113.1
+> /tmp/g7615-install-uboot-20261210 check --ip 192.168.113.1
 > ```
 
 重点核对输出末尾出现：
@@ -130,7 +131,7 @@ chmod +x /tmp/g7615-install-uboot
 确认预检通过后执行（将 `--ip` 替换为你希望的恢复页地址，默认为 `192.168.113.1`）：
 
 ```sh
-/tmp/g7615-install-uboot --ip 192.168.113.1 --flash --reboot
+/tmp/g7615-install-uboot-20261210 --ip 192.168.113.1 --flash --reboot
 ```
 
 执行完成后，光猫会自动备份原始 3 MiB `mtd1` 到 `/tmp/mtd1-stock-backup.bin`、写入双槽不死 U-Boot、逐页回读校验并自动重启。
@@ -144,7 +145,7 @@ chmod +x /tmp/g7615-install-uboot
 ### 如何进入恢复页
 1. **首次刷完**：由于新分区布局下尚未刷入第三方内核，重启后约 10 秒会**自动进入 Web 恢复中心**，无需按任何物理键。
 2. **日后任意时候进入**：光猫断电 → **按住 `WPS` 键或 `RESET` 键**的同时插电 → 保持约 `3~5` 秒至绿灯提示后松手。
-3. **自动容错进入**：若刷入的第三方固件连续 `8` 次启动失败，M6.13-OPEN 会自动进入恢复页并清零失败计数。
+3. **自动容错进入**：若刷入的第三方固件连续 `8` 次启动失败，M6.14-OPEN 会自动进入恢复页并清零失败计数。
 
 ### 访问恢复页
 - 网线插光猫**任意 LAN 口**（LAN1~LAN4 2.5G/1G 全支持）。
@@ -167,9 +168,9 @@ chmod +x /tmp/g7615-install-uboot
 
 ```text
 Usage:
-  g7615-install-uboot [check] [--ip 192.168.<0..254>.1] [--dry-run | --flash] [--reboot]
-                      [--backup <path>] [--uimg <custom_uimg.bin>] [--force-unknown-s1]
-  g7615-install-uboot --rollback <backup_3m.bin>
+  g7615-install-uboot-20261210 [check] [--ip 192.168.<0..254>.1] [--dry-run | --flash] [--reboot]
+                               [--backup <path>] [--uimg <custom_uimg.bin>] [--force-unknown-s1]
+  g7615-install-uboot-20261210 --rollback <backup_3m.bin>
 ```
 
 | 参数 | 说明 |
