@@ -1,8 +1,8 @@
-# ZTE ZXHN G7615 V1 / CMDC HX5-FM1Pro — 双槽不死 U-Boot (M6.16-OPEN) 一键刷机工具
+# ZTE ZXHN G7615 V1 / CMDC HX5-FM1Pro — 双槽不死 U-Boot (M6.17-OPEN) 一键刷机工具
 
-本目录提供适用于中兴 **ZXHN G7615 V1** 及同平台移动 FTTR **HX5-FM1Pro**（SoC `ZX279132`，`256 MiB` SPI-NAND）的单文件免拆一键刷机工具 **`g7615-install-uboot-20261212`**，内置通用双槽不死 U-Boot **M6.16-OPEN**。
+本目录提供适用于中兴 **ZXHN G7615 V1** 及同平台移动 FTTR **HX5-FM1Pro**（SoC `ZX279132`，`256 MiB` SPI-NAND）的单文件免拆一键刷机工具 **`g7615-install-uboot-20261214`**（另附已装机网页双槽在线升级包 **`m617-universal-open-lan113-uimg-20261214.bin`**），内置通用双槽不死 U-Boot **M6.17-OPEN**。
 
-> **English Summary**: Single-file static ARM64 installer (`g7615-install-uboot-20261212`) for installing the dual-slot undying **M6.16-OPEN** U-Boot onto stock ZTE ZXHN G7615 V1 and China Mobile FTTR **HX5-FM1Pro** (`VID=155`, `ZX279132`, `256 MiB` SPI-NAND) directly from a stock root shell, featuring read-only pre-flight checks, automatic backup/rollback, 13 MiB factory protection, a dedicated `12 MiB kernel` + `104 MiB (~102 MiB usable) SquashFS rootfs` + `125 MiB UBIFS overlay` partition layout, all 4 LAN ports (2.5G/1G) + built-in DHCP, SkyHigh `S35ML02G300` & broad SPI-NAND support, `HX5-FM1Pro` (`VID=155`) 2.5G/MDIO0/key/LED pinmux fix (no-op on standard `VID=141` G7615 V1), dual-PSCI + universal PSCI scanner support, and universal Web Recovery firmware flashing. **Note: Verified on China Telecom G7615 V1, China Unicom G7615 V1, and China Mobile FTTR HX5-FM1Pro (6 live units across Jul 2024 & Feb 2025 batches); other untested CMCC G7615 V1 variants should still run `check` first and flash with caution.**
+> **English Summary**: Single-file static ARM64 installer (`g7615-install-uboot-20261214`, plus standalone 256 KiB Web Recovery upgrade image `m617-universal-open-lan113-uimg-20261214.bin`) for installing the dual-slot undying **M6.17-OPEN** U-Boot onto stock ZTE ZXHN G7615 V1 and China Mobile FTTR **HX5-FM1Pro** (`VID=155`, `ZX279132`, `256 MiB` SPI-NAND) directly from a stock root shell, featuring read-only pre-flight checks, automatic backup/rollback, 13 MiB factory protection, a dedicated `12 MiB kernel` + `104 MiB (~102 MiB usable) SquashFS rootfs` + `125 MiB UBIFS overlay` partition layout, all 4 LAN ports (2.5G/1G) + built-in DHCP, SkyHigh `S35ML02G300` & broad SPI-NAND support, `HX5-FM1Pro` (`VID=155`) 2.5G/MDIO0/key/LED pinmux fix (no-op on standard `VID=141` G7615 V1), dual-PSCI + universal PSCI scanner support, and universal Web Recovery firmware flashing with built-in streaming SquashFS-to-UBI encapsulation, boot-time DTB full-space partition sync (`zwrt-full`: 12 MiB kernel + 229 MiB UBI giving unmodified upstream ZWRT ~193 MiB `/overlay`), and automatic cross-firmware foreign-UBI self-repair for seamless zero-erase ZWRT <-> Syzygy switching. **Note: Verified on China Telecom G7615 V1, China Unicom G7615 V1, and China Mobile FTTR HX5-FM1Pro (6 live units across Jul 2024 & Feb 2025 batches); other untested CMCC G7615 V1 variants should still run `check` first and flash with caution.**
 
 > [!WARNING]
 > **实机测试范围提示**：目前已实机验证通过的型号包括 **电信版 G7615 V1**、**联通版 G7615 V1** 以及 **移动 FTTR `HX5-FM1Pro`**（`VID=155`，SkyHigh 闪存 + `RTL8221B` 2.5G 口，`2024-07` 与 `2025-02` 两批次共 6 台冷启动 2.5G 验收通过）。**其他尚未实机测试的移动定制版 G7615 V1 仍请慎重刷入！** 刷机前请务必先执行只读预检（`check`）并妥善保存原厂备份。
@@ -12,7 +12,12 @@
 ## 一、核心特性
 
 - **单文件零依赖**：静态编译 ARM64 Linux 可执行文件，直接上传到原厂 `/tmp` 即可运行，不依赖额外脚本、库文件或外部镜像。
-- **内置双槽不死 U-Boot（M6.16-OPEN）**：
+- **内置双槽不死 U-Boot（M6.17-OPEN）**：
+  - **2026-12-14 更新（M6.17-OPEN）**：
+    - **内置流式 `SquashFS (hsqs) → Linux UBI#` 封装器**：在 Web 恢复中心选好 ZWRT / OpenWrt 预设分区后，直接上传官方 `*-squashfs-sysupgrade.bin` 点「一键刷写」即可实时封装为标准 `UBI#` 容器（`ubi0:rootfs` + `ubi0:rootfs_data` autoresize 动态卷）并清理尾部脏块，无需 `initramfs` 中转。
+    - **ZWRT 全空间利用（`zwrt-full` 预设：`12 MiB kernel + 229 MiB ubi`）+ 启动期 DTB 动态同步**：无需修改 ZWRT 源码，直接刷入官方 ZWRT（已实机验收上游 `next` Linux `7.3.8`）即可吃满 256 MiB 闪存（`/overlay` 约 `193 MiB`，相比原版 Scheme A 翻倍），同时严格保持 `0x00000000..0x00d00000` 13 MiB 出厂校准区只读不动与 `bootmeta` 1 MiB 隔离，后续 ZWRT 系统内 `sysupgrade` 自动沿用 229 MiB 布局。
+    - **ZWRT ↔ Syzygy 零擦除双向无缝切换（外来 UBI 自动体检自愈）**：从 ZWRT 切回 Syzygy（`prod-single-104`）时，即使未手动擦除分区也未勾选「重置配置」，U-Boot 会自动识别 `rootfs_data` 中的外来 UBI 残片并自愈修复；同系统（Syzygy → Syzygy）升级仍 100% 保留原有配置。
+    - **附带独立网页双槽升级包 `m617-universal-open-lan113-uimg-20261214.bin`**：已装 `M6.x` 不死 U-Boot 的设备直接在恢复页 Tab 2「升级不死 U-Boot」选 `双槽交替` 即可无损在线升级至 `M6.17-OPEN`。
   - **2026-12-12 更新（M6.16-OPEN）**：
     - **新增移动 FTTR `HX5-FM1Pro`（`VID=155`）全功能兼容**：修正 `VID=155` 原厂 Stage 2 引脚复用导致外部 `MDIO0`（`RTL8221B` 2.5G PHY）、`WPS`/`RESET` 按键及 LED 异常的问题，并在原版 G7615 V1（`VID=141`）上保持 100% 零改动；同时收录已 6 台实机验证通过的 `HX5-FM1Pro` 两批次 Stage 1 白名单（`2024-07` 与 `2025-02`）并支持通用 PSCI 偏移自动捕获。
     - **全面扩展 SPI-NAND 颗粒兼容**：新增并实机验证 **SkyHigh `S35ML02G300`**（`01:25:01`，含两步写保护解锁、SkyHigh 专用 ECC 状态位映射及坏块跳过/标记），同时扩展支持 Foresee、Fudan、XTX、Zetta 等全系列常见 256 MiB SPI-NAND。
@@ -81,9 +86,9 @@
 
 ### 步骤 1：下载工具并核对校验值
 
-从本目录下载最新版 **`g7615-install-uboot-20261212`**（同目录保留历史版本 `g7615-install-uboot-20261210` 与 `g7615-install-uboot` 供对照回退），先核对 SHA-256：
+从本目录下载最新版 **`g7615-install-uboot-20261214`**（同目录保留历史版本 `g7615-install-uboot-20261210` 与 `g7615-install-uboot` 供对照回退），先核对 SHA-256：
 
-- **文件名**：`g7615-install-uboot-20261212`
+- **文件名**：`g7615-install-uboot-20261214`
 - **大小**：`991,224` 字节（约 `968 KiB`）
 - **SHA-256**：`dd8c681afc473f371280a4a6a6cbcaffe27874954165c272b617497415cb6c33`
 
@@ -102,21 +107,21 @@ python -m http.server 8899
 登录光猫原厂 Telnet `root` 终端后执行：
 
 ```sh
-wget http://192.168.1.100:8899/g7615-install-uboot-20261212 -O /tmp/g7615-install-uboot-20261212
-chmod +x /tmp/g7615-install-uboot-20261212
+wget http://192.168.1.100:8899/g7615-install-uboot-20261214 -O /tmp/g7615-install-uboot-20261214
+chmod +x /tmp/g7615-install-uboot-20261214
 ```
 
-> 若局域网传输工具只有 `tftp`，也可用 `tftp -g -r g7615-install-uboot-20261212 -l /tmp/g7615-install-uboot-20261212 192.168.1.100` 拉取。
+> 若局域网传输工具只有 `tftp`，也可用 `tftp -g -r g7615-install-uboot-20261214 -l /tmp/g7615-install-uboot-20261214 192.168.1.100` 拉取。
 
 ### 步骤 3：执行只读安全预检（必做）
 
 ```sh
-/tmp/g7615-install-uboot-20261212 check
+/tmp/g7615-install-uboot-20261214 check
 ```
 
 > 如需自定义不死 U-Boot 的恢复页 LAN IP（避免与你家中现有路由器网段冲突，范围 `192.168.<0..254>.1`，默认 `192.168.113.1`），可在预检时一并指定，例如：
 > ```sh
-> /tmp/g7615-install-uboot-20261212 check --ip 192.168.113.1
+> /tmp/g7615-install-uboot-20261214 check --ip 192.168.113.1
 > ```
 
 重点核对输出末尾出现：
@@ -134,7 +139,7 @@ chmod +x /tmp/g7615-install-uboot-20261212
 确认预检通过后执行（将 `--ip` 替换为你希望的恢复页地址，默认为 `192.168.113.1`）：
 
 ```sh
-/tmp/g7615-install-uboot-20261212 --ip 192.168.113.1 --flash --reboot
+/tmp/g7615-install-uboot-20261214 --ip 192.168.113.1 --flash --reboot
 ```
 
 执行完成后，光猫会自动备份原始 3 MiB `mtd1` 到 `/tmp/mtd1-stock-backup.bin`、写入双槽不死 U-Boot、逐页回读校验并自动重启。
@@ -148,7 +153,7 @@ chmod +x /tmp/g7615-install-uboot-20261212
 ### 如何进入恢复页
 1. **首次刷完**：由于新分区布局下尚未刷入第三方内核，重启后约 10 秒会**自动进入 Web 恢复中心**，无需按任何物理键。
 2. **日后任意时候进入**：光猫断电 → **按住 `WPS` 键或 `RESET` 键**的同时插电 → 保持约 `3~5` 秒至绿灯提示后松手。
-3. **自动容错进入**：若刷入的第三方固件连续 `8` 次启动失败，M6.16-OPEN 会自动进入恢复页并清零失败计数。
+3. **自动容错进入**：若刷入的第三方固件连续 `8` 次启动失败，M6.17-OPEN 会自动进入恢复页并清零失败计数。
 
 ### 访问恢复页
 - 网线插光猫**任意 LAN 口**（LAN1~LAN4 2.5G/1G 全支持）。
@@ -162,7 +167,7 @@ chmod +x /tmp/g7615-install-uboot-20261212
    - 支持单分区刷写、安全擦除指定分区、**免上传实时修改恢复页 LAN IP**，以及**双槽安全在线升级不死 U-Boot**。
 3. **3. 分区表重建 & 只读备份**：
    - **强烈建议首次进入后第一时间下载 `factory-13m`（13 MiB 出厂全量冷备份）妥善保管**。
-   - 支持一键切换 `prod-single-104` / `openwrt-nand-ubi` / `openwrt-single-ubi` / `zwrt-scheme-a` 预设或保存自定义分区表。
+   - 支持一键切换 `prod-single-104`（Syzygy 单槽）/ `zwrt-full`（ZWRT/OpenWrt 全空间 12M+229M，推荐）/ `openwrt-single-ubi` / `zwrt-scheme-a`（ZWRT 原厂兼容 8M+128M） 预设或保存自定义分区表。
 4. **4. NAND 坏块与健康度**：在线扫描 256 MiB SPI-NAND 坏块分布与状态。
 
 ---
@@ -171,9 +176,9 @@ chmod +x /tmp/g7615-install-uboot-20261212
 
 ```text
 Usage:
-  g7615-install-uboot-20261212 [check] [--ip 192.168.<0..254>.1] [--dry-run | --flash] [--reboot]
+  g7615-install-uboot-20261214 [check] [--ip 192.168.<0..254>.1] [--dry-run | --flash] [--reboot]
                                [--backup <path>] [--uimg <custom_uimg.bin>] [--force-unknown-s1]
-  g7615-install-uboot-20261212 --rollback <backup_3m.bin>
+  g7615-install-uboot-20261214 --rollback <backup_3m.bin>
 ```
 
 | 参数 | 说明 |
