@@ -17,7 +17,7 @@
     - **内置流式 `SquashFS (hsqs) → Linux UBI#` 封装器**：在 Web 恢复中心选好 ZWRT / OpenWrt 预设分区后，直接上传官方 `*-squashfs-sysupgrade.bin` 点「一键刷写」即可实时封装为标准 `UBI#` 容器（`ubi0:rootfs` + `ubi0:rootfs_data` autoresize 动态卷）并清理尾部脏块，无需 `initramfs` 中转。
     - **ZWRT 全空间利用（`zwrt-full` 预设：`12 MiB kernel + 229 MiB ubi`）+ 启动期 DTB 动态同步**：无需修改 ZWRT 源码，直接刷入官方 ZWRT（已实机验收上游 `next` Linux `7.3.8`）即可吃满 256 MiB 闪存（`/overlay` 约 `193 MiB`，相比原版 Scheme A 翻倍），同时严格保持 `0x00000000..0x00d00000` 13 MiB 出厂校准区只读不动与 `bootmeta` 1 MiB 隔离，后续 ZWRT 系统内 `sysupgrade` 自动沿用 229 MiB 布局。
     - **ZWRT ↔ Syzygy 零擦除双向无缝切换（外来 UBI 自动体检自愈）**：从 ZWRT 切回 Syzygy（`prod-single-104`）时，即使未手动擦除分区也未勾选「重置配置」，U-Boot 会自动识别 `rootfs_data` 中的外来 UBI 残片并自愈修复；同系统（Syzygy → Syzygy）升级仍 100% 保留原有配置。
-    - **附带独立网页双槽升级包 `m617-universal-open-lan113-uimg-20261214.bin`**：已装 `M6.x` 不死 U-Boot 的设备直接在恢复页 Tab 2「升级不死 U-Boot」选 `双槽交替` 即可无损在线升级至 `M6.17-OPEN`。
+    - **附带独立网页双槽升级包 `m617-universal-open-lan113-uimg-20261214.bin`**：已装 `M6.8+` 不死 U-Boot 的设备直接在恢复页 Tab 2「升级不死 U-Boot」选 `双槽交替` 即可无损在线升级至 `M6.17-OPEN`（详见下文 [在线升级不死 U-Boot](#在线升级不死-u-boot已装-m68-升至-m617-open)）。
   - **2026-12-12 更新（M6.16-OPEN）**：
     - **新增移动 FTTR `HX5-FM1Pro`（`VID=155`）全功能兼容**：修正 `VID=155` 原厂 Stage 2 引脚复用导致外部 `MDIO0`（`RTL8221B` 2.5G PHY）、`WPS`/`RESET` 按键及 LED 异常的问题，并在原版 G7615 V1（`VID=141`）上保持 100% 零改动；同时收录已 6 台实机验证通过的 `HX5-FM1Pro` 两批次 Stage 1 白名单（`2024-07` 与 `2025-02`）并支持通用 PSCI 偏移自动捕获。
     - **全面扩展 SPI-NAND 颗粒兼容**：新增并实机验证 **SkyHigh `S35ML02G300`**（`01:25:01`，含两步写保护解锁、SkyHigh 专用 ECC 状态位映射及坏块跳过/标记），同时扩展支持 Foresee、Fudan、XTX、Zetta 等全系列常见 256 MiB SPI-NAND。
@@ -169,6 +169,22 @@ chmod +x /tmp/g7615-install-uboot-20261214
    - **强烈建议首次进入后第一时间下载 `factory-13m`（13 MiB 出厂全量冷备份）妥善保管**。
    - 支持一键切换 `prod-single-104`（Syzygy 单槽）/ `zwrt-full`（ZWRT/OpenWrt 全空间 12M+229M，推荐）/ `openwrt-single-ubi` / `zwrt-scheme-a`（ZWRT 原厂兼容 8M+128M） 预设或保存自定义分区表。
 4. **4. NAND 坏块与健康度**：在线扫描 256 MiB SPI-NAND 坏块分布与状态。
+
+### 在线升级不死 U-Boot（已装 M6.8+ 升至 M6.17-OPEN）
+
+- **用哪个文件**：本目录下的独立网页升级包 **`m617-universal-open-lan113-uimg-20261214.bin`**（`262,144 B` / `256 KiB`，SHA-256 `dab6e24b6a5cb4444e50ba04a13a70effff40d4ed5efce99e6a0c80d6f4c6f9a`）。
+  - *注意：不要把单文件安装器 `g7615-install-uboot-20261214` 上传到网页升级入口。*
+- **从哪升级（Web 恢复中心 → 第 2 个标签页）**：
+  1. 按上文方法进入现有不死 U-Boot 恢复页，切换到 **`2. 上传 / 试跑 / 刷写 & 擦除`**。
+  2. 在 **「步骤 1：上传固件到纯内存」** 选择 `m617-universal-open-lan113-uimg-20261214.bin`，点击 **「上传到 RAM」**（上传完成后，页面会自动把 SHA-256 前 8 位 `dab6e24b` 填入确认框）。
+  3. 滚动到 **「步骤 2」** 最下方 **「高级：双槽安全升级不死 U-Boot」**：
+     - **`升级槽位`**：选 **`双槽交替(推荐:先B后A)`**（会先写入备槽 B `0x220000` 并逐页回读校验，通过后才写主槽 A `0x1c0000`）。
+     - **`恢复IP`**：留空会使用镜像默认地址 **`192.168.113.1`**；如果你之前改过自定义恢复页 IP（例如 `192.168.13.1`），请在此填入原 IP（格式 `192.168.<0..254>.1`，升级后也可在「恢复 LAN IP 实时设置」修改）。
+     - 点击 **「升级不死 U-Boot」** 并在弹窗中确认。
+  4. 页面返回成功后，切回 **`1. 启动控制 & 状态`** 点击 **「安全重启」** 即可生效。
+- **保留内容与旧版说明**：
+  - 在线升级仅改写安全槽 `0x1c0000` / `0x220000`，**保留现有已刷固件、分区表（`bootmeta`）及 13 MiB 出厂校准区**（切勿断电）。
+  - 若当前为更早版本（`M6.7` 及以前，恢复页没有「高级：双槽安全升级不死 U-Boot」入口），需退回原厂系统下通过命令行工具 `g7615-install-uboot-20261214` 重新刷入。
 
 ---
 
