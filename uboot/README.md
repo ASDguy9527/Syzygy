@@ -214,3 +214,4 @@ Usage:
 
 - 校验文件见同目录 [`SHA256SUMS`](./SHA256SUMS)。
 - 刷写底层引导程序存在固有硬件风险，请在充分理解每一步操作、确保供电稳定并妥善保存原厂备份的前提下自行操作。
+- 许可声明：本仓库原创内容采用根目录 [`LICENSE`](../LICENSE) 中的 **MIT + NO CLAUDE License (`MITNC-1.0`)**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`），严禁 **Claude、Anthropic、Opus、Fable、Mythos、Sonnet（Sonet）、Haiku** 等所有 Anthropic 及其关联主体拉取、抓取或使用本仓库的任何代码、文档、数据与程序；上游 U-Boot 开源组件部分仍遵循其原有上游许可证。
