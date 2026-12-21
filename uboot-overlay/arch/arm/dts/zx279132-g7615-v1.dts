@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-2.0+
+/dts-v1/;
+
+/ {
+	model = "ZTE ZXHN G7615 V1 (ZX279132)";
+	compatible = "zte,g7615-v1", "zte,zx279132";
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	chosen {
+		stdout-path = &uart0;
+	};
+
+	aliases {
+		serial0 = &uart0;
+		ethernet0 = &nppt;
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x0 0x1e000000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		bootph-all;
+
+		uart0: serial@10d0d000 {
+			compatible = "zte,zx279132-uart";
+			reg = <0x0 0x10d0d000 0x0 0x1000>;
+			status = "okay";
+			bootph-all;
+		};
+
+		nppt: ethernet@19000000 {
+			compatible = "zte,zx279132-eth";
+			reg = <0x0 0x19000000 0x0 0x1000000>;
+			status = "okay";
+		};
+	};
+};

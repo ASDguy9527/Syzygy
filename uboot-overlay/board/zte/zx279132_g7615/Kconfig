@@ -1,0 +1,12 @@
+if TARGET_ZTE_G7615_V1
+
+config SYS_BOARD
+	default "zx279132_g7615"
+
+config SYS_VENDOR
+	default "zte"
+
+config SYS_CONFIG_NAME
+	default "zte_g7615_v1"
+
+endif

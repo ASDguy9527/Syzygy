@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Syzygy Open Boot (M6.19) — ZTE ZX279132 零磨损不死 U-Boot</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;background:#0d1117;color:#e6edf3;margin:0;padding:16px}
+.w{max-width:960px;margin:0 auto}
+h1{font-size:20px;margin:0 0 6px;color:#58a6ff}
+.sub{color:#8b949e;font-size:13px;margin-bottom:14px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tab{background:#161b22;border:1px solid #30363d;color:#c9d1d9;padding:8px 14px;border-radius:8px;cursor:pointer;font-size:13px}
+.tab.on{background:#1f6feb;border-color:#58a6ff;color:#fff;font-weight:600}
+.sec{display:none}.sec.on{display:block}
+.card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 10px;color:#79c0ff}
+h3{font-size:13px;margin:12px 0 6px;color:#d2a8ff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+button,select,input,textarea{background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:13px}
+button{cursor:pointer}button:hover{border-color:#58a6ff}button:disabled{opacity:.45;cursor:not-allowed}
+.pri{background:#238636;border-color:#2ea043}.warn{background:#9e6a03;border-color:#d29922}.dan{background:#b62324;border-color:#f85149}
+.banner{display:none;padding:9px 12px;border-radius:8px;font-size:13px;margin:8px 0;border:1px solid #d29922;background:#2a1f0b;color:#f0c674}
+.banner.ok{border-color:#2ea043;background:#0f2617;color:#7ee787}
+.banner.err{border-color:#f85149;background:#2d1215;color:#ffa198}
+pre{background:#090c10;border:1px solid #21262d;border-radius:6px;padding:10px;overflow:auto;font-size:12px;max-height:280px;margin:8px 0 0}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+th,td{border:1px solid #30363d;padding:5px 7px;text-align:left}
+th{background:#1c2128;color:#79c0ff}
+.lk{color:#f85149;font-weight:600}.wr{color:#3fb950;font-weight:600}
+.bar{height:10px;background:#21262d;border-radius:5px;overflow:hidden;margin:6px 0}
+.bar>i{display:block;height:100%;width:0;background:#2ea043;transition:width .1s}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;font-size:13px}
+.kv div{background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:8px}
+.kv b{display:block;color:#8b949e;font-size:11px;margin-bottom:2px}
+</style>
+</head>
+<body>
+<div class="w">
+<h1>Syzygy Open Boot (M6.19) — ZTE ZX279132 零磨损不死 U-Boot</h1>
+<div class="sub">标准 FIT / UBI / sysupgrade 引导 · 零磨损配置池 (mtd1尾3块) · 全4口 2.5G/1G + DHCP · 动态硬件写保护围栏</div>
+
+<div class="tabs">
+  <button class="tab on" onclick="sw(0,this)">1. 启动与状态</button>
+  <button class="tab" onclick="sw(1,this)">2. 固件刷写 / U-Boot 升级</button>
+  <button class="tab" onclick="sw(2,this)">3. 分区表与只读备份</button>
+  <button class="tab" onclick="sw(3,this)">4. NAND 健康体检</button>
+</div>
+
+<div class="sec on" id="s0">
+  <div class="card">
+    <h2>设备状态与引导控制</h2>
+    <div class="kv" id="kv"></div>
+    <div class="row">
+      <button class="pri" onclick="bc('boot')">直启 Linux</button>
+      <button onclick="st()">刷新状态</button>
+      <button class="dan" onclick="rb()">安全重启</button>
+    </div>
+    <pre id="stout">加载中...</pre>
+  </div>
+</div>
+
+<div class="sec" id="s1">
+  <div class="card">
+    <h2>步骤 1：上传镜像到 RAM（0x91000000，上限 192 MiB，0 写入 Flash）</h2>
+    <div class="row">
+      <input type="file" id="f">
+      <button class="pri" onclick="up()">上传到 RAM</button>
+      <button class="warn" id="btnRam" onclick="bootRam()">纯 RAM 试跑</button>
+    </div>
+    <div class="bar"><i id="pb"></i></div>
+    <div id="upHint" class="banner"></div>
+    <pre id="out">尚未上传</pre>
+  </div>
+
+  <div class="card">
+    <h2>步骤 2：刷写固件（自动识别 .itb / OpenWrt sysupgrade / factory UBI / .g76f）</h2>
+    <div class="row">
+      SHA256 前8位:<input id="cf" size="10" placeholder="自动填充">
+      <label><input type="checkbox" id="crst"> 清空/重置 rootfs_data</label>
+      <button class="pri" id="btnCombo" onclick="fwCombo()">一键刷写固件</button>
+      <button class="dan" onclick="rb()">立即安全重启</button>
+    </div>
+    <h3>单分区写入 / 高级偏移写入</h3>
+    <div class="row">
+      目标分区:<select id="tgt"></select>
+      <label><input type="checkbox" id="fforce"> 跳过格式检查(force)</label>
+      <button class="warn" id="btnSingle" onclick="fw()">刷写该分区</button>
+    </div>
+    <div class="row">
+      自定义偏移(hex):<input id="coff" size="10" placeholder="0x00d00000">
+      最大区长(hex):<input id="cmax" size="10" placeholder="0x00c00000">
+      <button class="dan" onclick="fwOff()">按偏移写入</button>
+    </div>
+    <h3>安全擦除单个可写分区</h3>
+    <div class="row">
+      擦除分区:<select id="etgt"></select>
+      <button class="dan" onclick="fe()">清空该分区</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>高级：不死 U-Boot 双槽升级 & 恢复 IP 设置</h2>
+    <div class="row">
+      恢复 IP:<b>192.168.</b><input id="ip3" type="number" min="0" max="254" style="width:58px"><b>.1</b>
+      <button class="warn" onclick="setIp()">保存 IP 并实时生效</button>
+    </div>
+    <div class="row">
+      升级槽位:<select id="uslot">
+        <option value="both">双槽交替（推荐：先B后A）</option>
+        <option value="b">仅备槽 B (0x220000)</option>
+        <option value="a">仅主槽 A (0x1c0000)</option>
+      </select>
+      指定恢复 IP:<input id="uip" style="width:128px" placeholder="192.168.x.1(可留空)">
+      <button class="warn" id="btnUboot" onclick="ubUpd()">升级不死 U-Boot</button>
+    </div>
+    <pre id="fout">等待操作</pre>
+  </div>
+</div>
+
+<div class="sec" id="s2">
+  <div class="card">
+    <h2>实时分区表 & 硬件写保护围栏</h2>
+    <div id="ptinfo" class="sub"></div>
+    <table id="ptbl"></table>
+    <h3>标准预设分区表（断电原子写入 mtd1 尾部 syzygy-cfg，绝不越过围栏）</h3>
+    <div class="row">
+      <button class="pri" onclick="ptPre('prod-single-104')">Syzygy/ZWRT 兼容 (12M+104M+125M)</button>
+      <button class="pri" onclick="ptPre('zwrt-full')">ZWRT 全空间 (12M+229M UBI)</button>
+      <button class="pri" onclick="ptPre('unified-242m')">标准大内核 (16M+226M UBI)</button>
+      <button onclick="ptPre('openwrt-single-ubi')">OpenWrt 纯单 UBI (242M)</button>
+      <button class="warn" onclick="ptPre('reset')">恢复内置默认</button>
+    </div>
+    <h3>自定义分区表（名称:偏移hex:大小hex，逗号分隔，128KiB 对齐）</h3>
+    <div class="row"><textarea id="pspec" rows="2" style="width:100%"></textarea></div>
+    <div class="row"><button class="dan" onclick="ptSave()">校验并保存自定义分区表</button></div>
+    <h3>只读备份下载 & 逐页 SHA-256 / ECC 校验</h3>
+    <div class="row">
+      <button onclick="dl('factory-13m')">下载 13MiB 出厂锁定区</button>
+      <button onclick="dl('mtd3-paramtag')">下载 param_tags/BOB</button>
+      <button onclick="dl('mtd4-wlan')">下载 Wi-Fi 校准</button>
+      <button onclick="dl('m6-slot')">下载 U-Boot 双槽</button>
+      <button onclick="dl('syzygy-cfg')">下载 syzygy-cfg(384K)</button>
+      <button onclick="vboot()">校验前 2.5M + U-Boot 槽</button>
+    </div>
+    <div class="row">
+      按分区下载/校验:<select id="vtgt"></select>
+      <button onclick="dlSel()">下载选中分区(&lt;=32M)</button>
+      <button onclick="verSel()">逐页校验 SHA256+ECC</button>
+    </div>
+    <div class="row">
+      自定义只读备份 偏移:<input id="doff" size="10" value="0x00000000">
+      长度:<input id="dlen" size="10" value="0x00100000">
+      <button onclick="dlOff()">按偏移下载</button>
+    </div>
+    <pre id="pout">就绪</pre>
+  </div>
+</div>
+
+<div class="sec" id="s3">
+  <div class="card">
+    <h2>SPI-NAND 全片坏块与 ECC 健康度体检</h2>
+    <div class="row"><button class="pri" onclick="nh()">开始全片只读体检（约 0.3 秒，0 写入）</button></div>
+    <div class="kv" id="nkv"></div>
+    <pre id="nout">点击上方按钮开始只读扫描</pre>
+  </div>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let gParts=[];
+function sw(i,b){
+  document.querySelectorAll('.sec').forEach((e,k)=>e.classList.toggle('on',k===i));
+  document.querySelectorAll('.tab').forEach(e=>e.classList.remove('on'));
+  b.classList.add('on');
+  if(i===2)ldFlash();
+}
+function updateUploadHint(u){
+  const el=$('upHint'),bc=$('btnCombo'),bs=$('btnSingle'),br=$('btnRam');
+  if(!u){el.style.display='none';bc.disabled=bs.disabled=br.disabled=false;return;}
+  if(u.kind==='UBOOT-UIMAGE'){
+    el.className='banner';el.style.display='block';
+    el.textContent=`检测到不死 U-Boot 升级包（${u.desc||'uImage'}）：请使用下方【升级不死 U-Boot】，已自动锁定普通固件刷写按钮以防误刷。`;
+    bc.disabled=true;bs.disabled=true;br.disabled=true;
+    return;
+  }
+  bc.disabled=false;bs.disabled=false;br.disabled=false;
+  const kp=gParts.find(p=>p.policy==='WRITABLE'&&(p.name==='kernel'||p.name==='kernel-a'));
+  const up=gParts.find(p=>p.policy==='WRITABLE'&&p.name==='ubi');
+  if(u.kernel&&kp&&u.kernel>kp.size){
+    el.className='banner err';el.style.display='block';
+    el.textContent=`提示：固件内核 (${(u.kernel/1048576).toFixed(2)} MiB) 超出当前 kernel 分区 (${(kp.size/1048576).toFixed(2)} MiB)，请先在 Tab 3 切换到「标准大内核 (16M+226M)」或「纯单 UBI」。`;
+  }else if(u.bundle_valid){
+    el.className='banner ok';el.style.display='block';
+    el.textContent=`已识别可刷固件 [${u.kind}] ${u.desc||''}`+(u.kernel?` | kernel ${(u.kernel/1048576).toFixed(2)}M`:'')+(u.rootfs?` | rootfs ${(u.rootfs/1048576).toFixed(2)}M`:'')+(up?' | 目标 UBI 就绪':'');
+  }else{
+    el.style.display='none';
+  }
+}
+async function st(){
+  const d=await(await fetch('/status')).json();
+  $('stout').textContent=JSON.stringify(d,null,2);
+  const bm=d.bootmeta||{},sa=bm.slot_a||{};
+  if(d.ip&&!$('ip3').value){const ps=d.ip.split('.');if(ps.length===4)$('ip3').value=ps[2];}
+  $('kv').innerHTML=
+    `<div><b>恢复 IP / LAN1 PHY</b>${d.ip} | ${d.lan1_phy||''}</div>`+
+    `<div><b>当前布局 / 进入原因</b>${d.layout} / ${d.recovery_reason}</div>`+
+    `<div><b>零磨损配置池 (mtd1 尾)</b>好块 ${bm.cfg_good_blks??'?'}/3 (seq=${bm.seq||0}, 开机0写入)</div>`+
+    `<div><b>可启动镜像</b>${sa.valid?('正常: '+sa.desc+' ('+(sa.size/1048576).toFixed(2)+' MiB)'):('无效: '+(sa.kind||'EMPTY'))}</div>`+
+    `<div><b>PSCI / SPI-NAND</b>${d.psci_ready?'VERIFIED':'ERR'} | ${d.flash?d.flash.model:'?'} (${d.flash?d.flash.guard:''})</div>`;
+  if(d.last_upload&&d.last_upload.sha256)$('cf').value=d.last_upload.sha256.slice(0,8);
+  updateUploadHint(d.last_upload||null);
+}
+async function ldFlash(){
+  const d=await(await fetch('/flash')).json();
+  gParts=d.parts||[];
+  $('ptinfo').textContent=`来源: ${d.part_source} (seq=${d.part_seq}) | 硬件写保护围栏: ${d.guard}`;
+  let h='<tr><th>分区名</th><th>起始偏移</th><th>大小</th><th>权限</th></tr>';
+  const wr=[],all=[],sp=[];
+  for(const p of gParts){
+    const m=(p.size/1048576).toFixed(2)+' MiB';
+    h+=`<tr><td>${p.name}</td><td>${p.off}</td><td>${m} (0x${p.size.toString(16)})</td><td class="${p.policy==='WRITABLE'?'wr':'lk'}">${p.policy}</td></tr>`;
+    all.push(`<option value="${p.name}">${p.name} (${m})</option>`);
+    if(p.policy==='WRITABLE'){wr.push(`<option value="${p.name}">${p.name} (${m})</option>`);sp.push(`${p.name}:${p.off}:0x${p.size.toString(16)}`);}
+  }
+  $('ptbl').innerHTML=h;$('tgt').innerHTML=wr.join('');$('etgt').innerHTML=wr.join('');
+  $('vtgt').innerHTML=all.join('');$('pspec').value=sp.join(',');
+}
+function up(){
+  const f=$('f').files[0];if(!f){alert('请选择文件');return;}
+  const x=new XMLHttpRequest(),t0=Date.now();
+  x.upload.onprogress=e=>{
+    if(!e.lengthComputable)return;
+    const p=(e.loaded*100/e.total).toFixed(1);
+    $('pb').style.width=p+'%';
+    const mb=(e.loaded/1048576/Math.max(0.05,(Date.now()-t0)/1000)).toFixed(2);
+    $('out').textContent=`上传中 ${p}% (${mb} MB/s)...`;
+  };
+  x.onload=()=>{$('out').textContent='HTTP '+x.status+':\n'+x.responseText;st();};
+  x.onerror=x.onabort=()=>{$('out').textContent='上传中断或超过 192 MiB 上限';};
+  const fd=new FormData();fd.append('file',f);x.open('POST','/upload');x.send(fd);
+}
+async function bc(a){
+  const d=await(await fetch('/boot-ctrl?action='+a,{method:'POST'})).json();
+  alert(d.ok?(d.msg||('OK: '+a)):('ERR: '+(d.error||d.ret)));st();
+}
+async function bootRam(){
+  if(!confirm('确认直接从 RAM 启动？（0 字节写 Flash）'))return;
+  $('out').textContent=await(await fetch('/boot-ram',{method:'POST'})).text();
+}
+async function fwCombo(){
+  const c=$('cf').value.trim(),rst=$('crst').checked?1:0;
+  if(c.length!==8){alert('请先上传固件并确认 8 位 SHA256');return;}
+  if(!confirm('确认一键刷写当前固件？\n配置处理: '+(rst?'清空/重置 rootfs_data':'保留现有配置')))return;
+  $('fout').textContent='校验并刷写中（约 20~40 秒，请勿断电）...';
+  const r=await fetch(`/flash-combo?confirm=${encodeURIComponent(c)}&reset_data=${rst}`,{method:'POST'});
+  $('fout').textContent='HTTP '+r.status+':\n'+(await r.text());st();
+}
+async function fw(){
+  const t=$('tgt').value,c=$('cf').value.trim();
+  if(c.length!==8){alert('请输入 SHA-256 前 8 位');return;}
+  if(!confirm('确认刷写分区 '+t+'？'))return;
+  $('fout').textContent='刷写并逐页校验中...';
+  const frc=$('fforce').checked?'&force=1':'';
+  const r=await fetch(`/flash-write?target=${encodeURIComponent(t)}&confirm=${c}${frc}`,{method:'POST'});
+  $('fout').textContent='HTTP '+r.status+':\n'+(await r.text());st();
+}
+async function fwOff(){
+  const o=$('coff').value.trim(),m=$('cmax').value.trim(),c=$('cf').value.trim();
+  if(!o||!m||c.length!==8){alert('请填写偏移、区长和 8 位 SHA256');return;}
+  if(!confirm(`确认写入自定义偏移 ${o} (max ${m})？`))return;
+  $('fout').textContent='自定义写入校验中...';
+  const r=await fetch(`/flash-write?off=${o}&max=${m}&confirm=${c}`,{method:'POST'});
+  $('fout').textContent='HTTP '+r.status+':\n'+(await r.text());st();
+}
+async function setIp(){
+  const v=$('ip3').value.trim(),n=Number(v);
+  if(!/^\d+$/.test(v)||n<0||n>254){alert('请输入 0..254 的整数（固定 192.168.X.1）');return;}
+  const nip=`192.168.${n}.1`;
+  if(!confirm(`确认将恢复 IP 改为 ${nip} ？\n将双槽断电安全写入并立即生效（DHCP 将分配 192.168.${n}.108）。`))return;
+  $('fout').textContent=`正在写入并切换至 ${nip} ...`;
+  const r=await fetch(`/set-ip?ip=${nip}`,{method:'POST'});
+  $('fout').textContent='HTTP '+r.status+':\n'+(await r.text())+(r.ok?`\n已切换至 http://${nip}/`:'');
+}
+async function ubUpd(){
+  const sl=$('uslot').value,c=$('cf').value.trim(),ip=$('uip').value.trim();
+  if(c.length!==8){alert('请先上传 U-Boot uImage 并确认 8 位 SHA256');return;}
+  if(!confirm(`确认升级不死 U-Boot（槽位: ${sl}，恢复 IP: ${ip||'保持镜像默认'}）？\n仅写入 0x1c0000 / 0x220000，强制 ARM64 uImage CRC32 校验，绝不触碰原厂引导与校准区。`))return;
+  $('fout').textContent='校验并升级 U-Boot 中...';
+  const q=`slot=${sl}&confirm=${encodeURIComponent(c)}`+(ip?`&ip=${encodeURIComponent(ip)}`:'');
+  const r=await fetch(`/uboot-update?${q}`,{method:'POST'});
+  $('fout').textContent='HTTP '+r.status+':\n'+(await r.text())+(r.ok?'\n升级完成，请点击【立即安全重启】生效。':'');st();
+}
+async function fe(){
+  const t=$('etgt').value;if(!confirm('危险：确认清空整个 '+t+' 分区？'))return;
+  $('fout').textContent='擦除中...';
+  const r=await fetch(`/flash-erase?target=${encodeURIComponent(t)}&confirm=ERASE`,{method:'POST'});
+  $('fout').textContent='HTTP '+r.status+':\n'+(await r.text());st();
+}
+async function ptPre(p){
+  if(!confirm('确认将分区表切换为预设 '+p+' 并持久化？'))return;
+  const r=await fetch(`/part-table?preset=${p}&save=1`,{method:'POST'});
+  $('pout').textContent='HTTP '+r.status+':\n'+(await r.text());await ldFlash();st();
+}
+async function ptSave(){
+  const s=$('pspec').value.trim();if(!confirm('确认保存自定义分区表？'))return;
+  const r=await fetch(`/part-table?action=set&save=1&spec=${encodeURIComponent(s)}`,{method:'POST'});
+  $('pout').textContent='HTTP '+r.status+':\n'+(await r.text());await ldFlash();st();
+}
+function dl(t){location.href='/dump?target='+encodeURIComponent(t);}
+function dlSel(){dl($('vtgt').value);}
+function dlOff(){location.href=`/dump?off=${$('doff').value.trim()}&len=${$('dlen').value.trim()}`;}
+async function verSel(){
+  const t=$('vtgt').value;$('pout').textContent='逐页校验 '+t+' 中...';
+  $('pout').textContent=await(await fetch('/verify?target='+encodeURIComponent(t))).text();
+}
+async function vboot(){
+  $('pout').textContent='校验前 2.5M + U-Boot 槽...';
+  $('pout').textContent=await(await fetch('/verify-boot',{method:'POST'})).text();
+}
+async function nh(){
+  $('nout').textContent='正在只读扫描 SPI-NAND 全片...';
+  const d=await(await fetch('/nand-health')).json();
+  $('nout').textContent=JSON.stringify(d,null,2);
+  $('nkv').innerHTML=
+    `<div><b>健康评估 / 评分</b>${d.verdict} (${d.health_score}/100) | ${d.ms} ms</div>`+
+    `<div><b>块统计 (总 ${d.total_blocks} 块)</b>好块 ${d.good_blocks} | 坏块 ${d.bad_blocks} (上限40)</div>`+
+    `<div><b>空间分布</b>已用 ${d.used_blocks} 块 | 空白 ${d.erased_blocks} 块</div>`+
+    `<div><b>片上 ECC</b>0错 ${d.ecc_clean} | 已纠 ${d.ecc_corrected} | 高磨损 ${d.ecc_high_wear} | 不可纠 ${d.ecc_uncorrectable}</div>`;
+}
+async function rb(){if(!confirm('确认安全重启设备？'))return;await fetch('/reboot',{method:'POST'});}
+ldFlash().catch(()=>{}).then(st);
+</script>
+</body>
+</html>

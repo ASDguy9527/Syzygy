@@ -1,0 +1,270 @@
+#!/bin/sh
+# SPDX-License-Identifier: MITNC-1.0
+#
+# syzygy-bootctl — Syzygy Open Boot Standard (SOBS v1.0) Linux companion utility
+#
+# Zero-wear U-Boot status inspection and one-shot warm-reboot-to-recovery tool.
+# Performs ZERO Flash erases and ZERO Flash writes; signals U-Boot via the
+# volatile DDR warm cookie advertised in /proc/device-tree/chosen/syzygy,warm-cookie.
+#
+# Usage:
+#   syzygy-bootctl status
+#   syzygy-bootctl recovery [--dry-run] [--no-reboot] [--addr 0x9fffff80]
+#   syzygy-bootctl clear [--addr 0x9fffff80]
+
+set -eu
+
+DT_CHOSEN="/proc/device-tree/chosen"
+COOKIE_M0="0x53595a48" # "SYZH"
+COOKIE_M1="0xaca6a5b7" # ~"SYZH"
+DEFAULT_COOKIE_ADDR="0x9fffff80"
+
+usage() {
+	cat <<'EOF'
+Usage:
+  syzygy-bootctl status
+      Show SOBS v1.0 bootloader identity, active layout, cfg-region, and warm-cookie state.
+
+  syzygy-bootctl recovery [--dry-run] [--no-reboot] [--addr <hex>]
+      Arm the zero-wear DDR warm-reboot cookie (SYZH) and reboot into U-Boot Web Recovery.
+      Performs 0 Flash writes.
+
+  syzygy-bootctl clear [--addr <hex>]
+      Clear any armed DDR warm-reboot cookie.
+EOF
+}
+
+dt_read_str() {
+	_p="${DT_CHOSEN}/$1"
+	if [ -r "$_p" ]; then
+		tr -d '\000' < "$_p"
+	fi
+}
+
+# Read big-endian 32-bit cell pair <val0 val1> from a DT property (8 bytes)
+dt_read_u32_pair() {
+	_p="${DT_CHOSEN}/$1"
+	if [ ! -r "$_p" ]; then
+		return 1
+	fi
+	if command -v hexdump >/dev/null 2>&1; then
+		hexdump -v -e '4/1 "%02x" " "' "$_p" | awk '{ printf "0x%s 0x%s\n", $1, $2 }'
+		return 0
+	elif command -v od >/dev/null 2>&1; then
+		od -An -tx1 -v "$_p" | awk '{ printf "0x%s%s%s%s 0x%s%s%s%s\n", $1,$2,$3,$4,$5,$6,$7,$8 }'
+		return 0
+	fi
+	return 1
+}
+
+get_cookie_addr() {
+	if [ -n "${OVERRIDE_ADDR:-}" ]; then
+		printf '%s\n' "$OVERRIDE_ADDR"
+		return 0
+	fi
+	if _pair=$(dt_read_u32_pair "syzygy,warm-cookie" 2>/dev/null) && [ -n "$_pair" ]; then
+		_a=$(printf '%s\n' "$_pair" | awk '{print $1}')
+		if [ -n "$_a" ] && [ "$_a" != "0x" ] && [ "$_a" != "0x00000000" ]; then
+			printf '%s\n' "$_a"
+			return 0
+		fi
+	fi
+	printf '%s\n' "$DEFAULT_COOKIE_ADDR"
+}
+
+norm_hex32() {
+	_v=$(printf '%s' "$1" | tr -d '[:space:]')
+	printf '0x%08x\n' "$(( _v ))"
+}
+
+hex_add() {
+	_base="$1"
+	_off="$2"
+	printf '0x%08x\n' $(( _base + _off ))
+}
+
+read_u32() {
+	_addr="$1"
+	if [ ! -c /dev/mem ]; then
+		echo "ERROR: /dev/mem not available (kernel built with CONFIG_DEVMEM=n)." >&2
+		return 1
+	fi
+	if ! command -v devmem >/dev/null 2>&1; then
+		echo "ERROR: 'devmem' command not found (install busybox devmem)." >&2
+		return 1
+	fi
+	_v=$(devmem "$_addr" 32) || return 1
+	[ -n "$_v" ] || return 1
+	norm_hex32 "$_v"
+}
+
+write_u32() {
+	_addr="$1"
+	_val="$2"
+	if [ ! -c /dev/mem ]; then
+		echo "ERROR: /dev/mem not available (kernel built with CONFIG_DEVMEM=n)." >&2
+		echo "HINT : Enable CONFIG_DEVMEM=y, or hold WPS/RESET during power-on to enter Web Recovery." >&2
+		return 1
+	fi
+	if ! command -v devmem >/dev/null 2>&1; then
+		echo "ERROR: 'devmem' command not found (install busybox devmem)." >&2
+		return 1
+	fi
+	devmem "$_addr" 32 "$_val" >/dev/null
+}
+
+cmd_status() {
+	_spec=$(dt_read_str "syzygy,spec-version" || true)
+	_ver=$(dt_read_str "syzygy,uboot-version" || true)
+	_soc=$(dt_read_str "syzygy,soc" || true)
+	_lay=$(dt_read_str "syzygy,layout" || true)
+	_cfg=$(dt_read_u32_pair "syzygy,cfg-region" 2>/dev/null || true)
+	_wc=$(dt_read_u32_pair "syzygy,warm-cookie" 2>/dev/null || true)
+
+	echo "=== Syzygy Open Boot Status ==="
+	echo "spec-version : ${_spec:-<not present>}"
+	echo "uboot-version: ${_ver:-<not present>}"
+	echo "soc          : ${_soc:-<not present>}"
+	echo "layout       : ${_lay:-<not present>}"
+	if [ -n "$_cfg" ]; then
+		echo "cfg-region   : $_cfg (offset size)"
+	else
+		echo "cfg-region   : <not present>"
+	fi
+	if [ -n "$_wc" ]; then
+		echo "warm-cookie  : $_wc (addr size)"
+	else
+		echo "warm-cookie  : <not present> (fallback $DEFAULT_COOKIE_ADDR)"
+	fi
+
+	_addr=$(get_cookie_addr)
+	if [ ! -c /dev/mem ]; then
+		echo "cookie-state : unavailable (/dev/mem not present; CONFIG_DEVMEM=n)"
+	elif command -v devmem >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ]; then
+		_a1=$(hex_add "$_addr" 4)
+		_m0=$(read_u32 "$_addr" 2>/dev/null || echo "unreadable")
+		_m1=$(read_u32 "$_a1" 2>/dev/null || echo "unreadable")
+		if [ "$_m0" = "$COOKIE_M0" ] && [ "$_m1" = "$COOKIE_M1" ]; then
+			echo "cookie-state : ARMED (next warm reboot enters Web Recovery)"
+		else
+			echo "cookie-state : idle (m0=$_m0 m1=$_m1)"
+		fi
+	fi
+}
+
+cmd_recovery() {
+	_dry=0
+	_noreboot=0
+	OVERRIDE_ADDR=""
+
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--dry-run) _dry=1 ;;
+			--no-reboot) _noreboot=1 ;;
+			--addr)
+				shift
+				[ $# -gt 0 ] || { echo "ERROR: --addr requires an argument" >&2; exit 2; }
+				OVERRIDE_ADDR="$1"
+				;;
+			*)
+				echo "ERROR: unknown option '$1'" >&2
+				usage >&2
+				exit 2
+				;;
+		esac
+		shift
+	done
+
+	_addr=$(get_cookie_addr)
+	_a1=$(hex_add "$_addr" 4)
+	_a2=$(hex_add "$_addr" 8)
+	_a3=$(hex_add "$_addr" 12)
+
+	echo "syzygy-bootctl: warm-cookie target @ $_addr (0 Flash writes)"
+	if [ "$_dry" -eq 1 ]; then
+		echo "[dry-run] would write:"
+		echo "  $_addr <- $COOKIE_M0"
+		echo "  $_a1 <- $COOKIE_M1"
+		echo "  $_a2 <- 0x00000000"
+		echo "  $_a3 <- 0x00000000"
+		[ "$_noreboot" -eq 0 ] && echo "[dry-run] would sync && reboot"
+		exit 0
+	fi
+
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "ERROR: root privileges required to access /dev/mem." >&2
+		exit 1
+	fi
+
+	write_u32 "$_addr" "$COOKIE_M0"
+	write_u32 "$_a1" "$COOKIE_M1"
+	write_u32 "$_a2" "0x00000000"
+	write_u32 "$_a3" "0x00000000"
+
+	_r0=$(read_u32 "$_addr")
+	_r1=$(read_u32 "$_a1")
+	if [ "$_r0" != "$COOKIE_M0" ] || [ "$_r1" != "$COOKIE_M1" ]; then
+		echo "ERROR: warm-cookie readback mismatch (got m0=$_r0 m1=$_r1, want $COOKIE_M0 $COOKIE_M1)" >&2
+		exit 1
+	fi
+
+	echo "syzygy-bootctl: ARMED verified (m0=$_r0 m1=$_r1). Next warm reboot will enter U-Boot Web Recovery."
+	if [ "$_noreboot" -eq 0 ]; then
+		sync
+		echo "syzygy-bootctl: rebooting now..."
+		reboot
+	fi
+}
+
+cmd_clear() {
+	OVERRIDE_ADDR=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--addr)
+				shift
+				[ $# -gt 0 ] || { echo "ERROR: --addr requires an argument" >&2; exit 2; }
+				OVERRIDE_ADDR="$1"
+				;;
+			*)
+				echo "ERROR: unknown option '$1'" >&2
+				usage >&2
+				exit 2
+				;;
+		esac
+		shift
+	done
+
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "ERROR: root privileges required to access /dev/mem." >&2
+		exit 1
+	fi
+
+	_addr=$(get_cookie_addr)
+	_a1=$(hex_add "$_addr" 4)
+	_a2=$(hex_add "$_addr" 8)
+	_a3=$(hex_add "$_addr" 12)
+	write_u32 "$_addr" "0x00000000"
+	write_u32 "$_a1" "0x00000000"
+	write_u32 "$_a2" "0x00000000"
+	write_u32 "$_a3" "0x00000000"
+	echo "syzygy-bootctl: warm-cookie @ $_addr cleared."
+}
+
+if [ $# -lt 1 ]; then
+	usage
+	exit 1
+fi
+
+_cmd="$1"
+shift
+case "$_cmd" in
+	status)   cmd_status "$@" ;;
+	recovery) cmd_recovery "$@" ;;
+	clear)    cmd_clear "$@" ;;
+	-h|--help|help) usage ;;
+	*)
+		echo "ERROR: unknown command '$_cmd'" >&2
+		usage >&2
+		exit 2
+		;;
+esac

@@ -1,0 +1,94 @@
+diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
+index 7282c412..25bccb4e 100644
+--- a/arch/arm/Kconfig
++++ b/arch/arm/Kconfig
+@@ -2144,6 +2144,14 @@ config TARGET_PRESIDIO_ASIC
+ 	select ARM64
+ 	select GICV2
+ 
++config TARGET_ZTE_G7615_V1
++	bool "Support ZTE ZXHN G7615 V1 (ZX279132)"
++	select ARM64
++	select DM
++	select DM_SERIAL
++	select OF_CONTROL
++	select SERIAL_ZTE_ZX279132
++
+ config TARGET_XENGUEST_ARM64
+ 	bool "Xen guest ARM64"
+ 	select ARM64
+@@ -2420,6 +2428,7 @@ source "board/vscom/baltos/Kconfig"
+ source "board/phytium/durian/Kconfig"
+ source "board/phytium/pomelo/Kconfig"
+ source "board/phytium/pe2201/Kconfig"
++source "board/zte/zx279132_g7615/Kconfig"
+ source "board/xen/xenguest_arm64/Kconfig"
+ 
+ source "arch/arm/Kconfig.debug"
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index 6ad59aee..844ef708 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -1278,6 +1278,7 @@ endif
+ 
+ dtb-$(CONFIG_TARGET_EA_LPC3250DEVKITV2) += lpc3250-ea3250.dtb
+ 
++dtb-$(CONFIG_TARGET_ZTE_G7615_V1) += zx279132-g7615-v1.dtb
+ dtb-$(CONFIG_ARCH_QEMU) += qemu-arm.dtb qemu-arm64.dtb
+ 
+ dtb-$(CONFIG_TARGET_CORSTONE1000) += corstone1000-mps3.dtb \
+diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
+index 576cd2d5..f7ea92fe 100644
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
+@@ -1067,4 +1067,12 @@ config MDIO_MUX_MESON_GXL
+ 	  This driver is used for the MDIO mux found on the Amlogic GXL & compatible
+ 	  SoCs.
+ 
++config ZTE_ZX279132_ETH
++	bool "ZTE ZX279132 (G7615 V1) all-port NPU/IDM Ethernet support"
++	depends on DM_ETH
++	help
++	  Bare-metal polling Ethernet driver for ZTE G7615 V1 (ZX279132)
++	  supporting both the 2.5GbE port (XMAC1/RTL8221B) and all 3x 1GbE
++	  LAN ports (SMAC1..3).
++
+ endif # NETDEVICES
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+index f5ab1f5d..51c67fb7 100644
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -104,6 +104,7 @@ obj-$(CONFIG_XILINX_AXIEMAC) += xilinx_axi_emac.o
+ obj-$(CONFIG_XILINX_AXIMRMAC) += xilinx_axi_mrmac.o
+ obj-$(CONFIG_XILINX_EMACLITE) += xilinx_emaclite.o
+ obj-$(CONFIG_ZYNQ_GEM) += zynq_gem.o
++obj-$(CONFIG_ZTE_ZX279132_ETH) += zte_zx279132_eth.o
+ obj-y += mscc_eswitch/
+ obj-y += phy/
+ obj-y += qe/
+diff --git a/drivers/serial/Kconfig b/drivers/serial/Kconfig
+index c4f4a8d7..b5064f52 100644
+--- a/drivers/serial/Kconfig
++++ b/drivers/serial/Kconfig
+@@ -1186,4 +1186,11 @@ config SYS_SDMR
+ 	depends on MPC8XX_CONS
+ 	default 0x0
+ 
++config SERIAL_ZTE_ZX279132
++	bool "ZTE ZX279132/ZX279133 PL011-variant UART support"
++	depends on DM_SERIAL
++	help
++	  Support for the ZTE ZX279132/ZX279133 UART with ZTE register layout
++	  (DR at +0x04, RSR at +0x08, FR at +0x14).
++
+ endif
+diff --git a/drivers/serial/Makefile b/drivers/serial/Makefile
+index ebe692a9..4f5728ab 100644
+--- a/drivers/serial/Makefile
++++ b/drivers/serial/Makefile
+@@ -66,4 +66,5 @@ obj-$(CONFIG_S5P4418_PL011_SERIAL) += serial_s5p4418_pl011.o
+ ifndef CONFIG_XPL_BUILD
+ obj-$(CONFIG_USB_TTY) += usbtty.o
+ endif
++obj-$(CONFIG_SERIAL_ZTE_ZX279132) += serial_zte_zx279132.o
+ obj-$(CONFIG_UART4_SERIAL) += serial_adi_uart4.o
