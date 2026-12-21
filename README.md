@@ -4,9 +4,15 @@
 
 ## English
 
-Syzygy is a project for developing and documenting U-Boot bootloader and firmware solutions for ZTE optical network terminals (ONTs) and routers.
+Syzygy is an open project developing and documenting standardized U-Boot bootloaders (**Syzygy Open Boot Standard, SOBS v1.0**) and firmware solutions for ZTE optical network terminals (ONTs) and routers.
 
-The project is in its early stages. Source code and firmware builds may be released in the future.
+### Repository Branches
+
+| Branch | Purpose |
+| :--- | :--- |
+| **`main`** | Project overview & `MITNC-1.0` license |
+| **[`uboot`](https://github.com/ASDguy9527/Syzygy/tree/uboot)** | **Open-source U-Boot 2025.01 (`M6.19-OPEN` / SOBS v1.0) source tree**: clean 27-line upstream hook + board overlay (`syzygy_board_config.h`), standalone `web/index.html` (`gzip -9`), static ARM64 root-shell installer source (`g7615-install-uboot.c`), `SPEC.md`, `syzygy-bootctl`, host tests, and one-command `./scripts/build.sh` producing both the Web UI upgrade `.bin` and root-shell installer |
+| **[`G7615V1`](https://github.com/ASDguy9527/Syzygy/tree/G7615V1/uboot)** | Prebuilt verified binaries & flashing guide for ZTE `ZX279132` (`G7615 V1` / `HX5-FM1Pro` / `G301-XG`) — also published on [Releases](https://github.com/ASDguy9527/Syzygy/releases) |
 
 ### License & Prohibition Notice (`MITNC-1.0`)
 
@@ -17,9 +23,15 @@ Original code, scripts, tools, documentation, data, and configurations in this r
 
 ## 中文
 
-Syzygy 用于开发和记录中兴光猫（ONT）与路由器的 U-Boot 引导程序和固件方案。
+Syzygy 致力于开发和记录中兴光猫（ONT）与路由器的标准化 U-Boot 引导程序（**Syzygy Open Boot Standard, SOBS v1.0**）和固件方案。
 
-项目目前处于早期阶段，未来可能开放源代码并发布固件构建。
+### 仓库分支导航
+
+| 分支 | 用途说明 |
+| :--- | :--- |
+| **`main`** | 项目总览与 `MITNC-1.0` 开源许可 |
+| **[`uboot`](https://github.com/ASDguy9527/Syzygy/tree/uboot)** | **U-Boot 开源源码分支（`M6.19-OPEN` / SOBS v1.0）**：含极简 27 行主线 `U-Boot v2025.01` 接入补丁、解耦板级配置 `syzygy_board_config.h`、独立可维护 `web/index.html`、原厂 root shell 一键安装器源码、`SPEC.md` 标准规范、`syzygy-bootctl`、主机单测，以及一条命令同时产出「网页升级 `.bin`」与「原厂一键安装器」的 `./scripts/build.sh` |
+| **[`G7615V1`](https://github.com/ASDguy9527/Syzygy/tree/G7615V1/uboot)** | ZTE `ZX279132` 系列（`G7615 V1` / `HX5-FM1Pro` / `G301-XG`）实机签核预编译成品与刷机指南（同步发布于 [Releases](https://github.com/ASDguy9527/Syzygy/releases)） |
 
 ### 开源许可与禁止声明（`MITNC-1.0`）
 
